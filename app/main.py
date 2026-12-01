@@ -13,7 +13,7 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import config, storage
+from . import config, qrgen, storage
 from .layout import PAGE_RE, SHEET_RE, SIDES
 from .scan import ScanError, filled_circles, scan
 from .template import build_pdf as build_template, new_ids
@@ -249,11 +249,42 @@ async def template_pdf(request: Request):
                     headers={"Content-Disposition": f'inline; filename="{name}"'})
 
 
+async def qr_image(request: Request):
+    """/qr.png?text=...  or  /qr.svg?text=...   Optional: size (px), level (L/M/Q/H), label=1, download=1."""
+    fmt = request.path_params["fmt"]
+    text = request.query_params.get("text", "")
+    if not text.strip():
+        return _err("Text is required.")
+    if len(text) > qrgen.MAX_TEXT:
+        return _err(f"Text is limited to {qrgen.MAX_TEXT} characters.")
+    level = request.query_params.get("level", "M").upper()
+    if level not in qrgen.LEVELS:
+        return _err("level must be L, M, Q or H.")
+    try:
+        size = min(max(int(request.query_params.get("size") or 600), 100), 3000)
+    except ValueError:
+        return _err("size must be a number.")
+    label = request.query_params.get("label") in ("1", "true", "on")
+    if fmt == "png":
+        body = await run_in_threadpool(qrgen.png, text, size, level, label)
+        media = "image/png"
+    else:
+        body = await run_in_threadpool(qrgen.svg, text, level)
+        media = "image/svg+xml"
+    safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in text)[:60] or "qr"
+    disp = "attachment" if request.query_params.get("download") else "inline"
+    return Response(body, media_type=media, headers={
+        "Content-Disposition": f'{disp}; filename="{safe}.{fmt}"',
+        "Cache-Control": "public, max-age=86400",
+    })
+
+
 routes = [
     Route("/", spa),
     Route("/s/{page}", spa),
     Route("/print", spa),
     Route("/f/{fid}", spa),
+    Route("/qr.{fmt:str}", qr_image),
     Route("/api/me", api_me),
     Route("/api/key", api_key, methods=["POST"]),
     Route("/api/sheets", api_sheets),
