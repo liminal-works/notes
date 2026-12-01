@@ -110,6 +110,8 @@ Back up the `data/` folder and you've backed up everything.
 | `/pdf?ids=S3F9A1C07,S0012` | Several sheets in one PDF. |
 | `…pdf?layout=print` | Reprint layout: page A and B side by side on one landscape letter page, at original size, with the fold line. Print at 100%. |
 | `/template.pdf?count=50` | Template sheets. |
+| `/codes` | Code generator: type any text (e.g. a serial number), pick Data Matrix or QR, download PNG or SVG. |
+| `/dm.png?text=M01CA09991` | Data Matrix image. Also `/dm.svg`, `/qr.png`, `/qr.svg`. Options: `label=1` (text below), `size=` (PNG px, default 600), `level=L/M/Q/H` (QR only), `download=1`. |
 
 Viewing and downloading are open. **Uploading, renaming, folders and deleting need the
 upload key.** Open `http://67.217.63.103:8737/?key=YOUR_KEY` once on each device (phone, work
@@ -174,3 +176,13 @@ python -m app.template --count 5 -o sheets.pdf   # template without the server
 - Run one test page to find which way the scrap paper goes in the tray.
 - Pen works best. Very light pencil may get washed out by the cleanup; the
   "unfiltered" link on each page shows the straightened photo without cleanup.
+
+## Code generator notes
+
+- **Data Matrix** (`app/datamatrix.py`) is a small ECC 200 encoder written for this project:
+  ASCII encodation, square sizes 10×10 to 52×52 (about 200 characters max), smallest size that
+  fits. It was checked against the ISO 16022 worked example ("123456"), against ReportLab's
+  encoder at every size, and against a real part label (`M01CA09991` produced the same 14×14
+  symbol as the label).
+- **QR** uses ReportLab's encoder, medium error correction by default.
+- No login needed; the generator stores nothing.

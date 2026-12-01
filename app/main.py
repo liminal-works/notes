@@ -249,9 +249,12 @@ async def template_pdf(request: Request):
                     headers={"Content-Disposition": f'inline; filename="{name}"'})
 
 
-async def qr_image(request: Request):
-    """/qr.png?text=...  or  /qr.svg?text=...   Optional: size (px), level (L/M/Q/H), label=1, download=1."""
-    fmt = request.path_params["fmt"]
+async def code_image(request: Request):
+    """/qr.png, /qr.svg, /dm.png, /dm.svg  ?text=...
+    Optional: size (px, PNG only), level (L/M/Q/H, QR only), label=1, download=1."""
+    kind, fmt = request.path_params["kind"], request.path_params["fmt"]
+    if kind not in qrgen.KINDS or fmt not in ("png", "svg"):
+        return _err("Not found.", 404)
     text = request.query_params.get("text", "")
     if not text.strip():
         return _err("Text is required.")
@@ -265,16 +268,19 @@ async def qr_image(request: Request):
     except ValueError:
         return _err("size must be a number.")
     label = request.query_params.get("label") in ("1", "true", "on")
-    if fmt == "png":
-        body = await run_in_threadpool(qrgen.png, text, size, level, label)
-        media = "image/png"
-    else:
-        body = await run_in_threadpool(qrgen.svg, text, level)
-        media = "image/svg+xml"
-    safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in text)[:60] or "qr"
+    try:
+        if fmt == "png":
+            body = await run_in_threadpool(qrgen.png, kind, text, size, level, label)
+            media = "image/png"
+        else:
+            body = await run_in_threadpool(qrgen.svg, kind, text, level, label)
+            media = "image/svg+xml"
+    except ValueError as e:
+        return _err(str(e))
+    safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in text)[:60] or kind
     disp = "attachment" if request.query_params.get("download") else "inline"
     return Response(body, media_type=media, headers={
-        "Content-Disposition": f'{disp}; filename="{safe}.{fmt}"',
+        "Content-Disposition": f'{disp}; filename="{safe}-{kind}.{fmt}"',
         "Cache-Control": "public, max-age=86400",
     })
 
@@ -284,7 +290,7 @@ routes = [
     Route("/s/{page}", spa),
     Route("/print", spa),
     Route("/f/{fid}", spa),
-    Route("/qr.{fmt:str}", qr_image),
+    Route("/codes", spa),
     Route("/api/me", api_me),
     Route("/api/key", api_key, methods=["POST"]),
     Route("/api/sheets", api_sheets),
@@ -296,6 +302,7 @@ routes = [
     Route("/pdf/{sid}.pdf", sheet_pdf),
     Route("/pdf", sheet_pdf),
     Route("/template.pdf", template_pdf),
+    Route("/{kind:str}.{fmt:str}", code_image),  # /qr.png, /dm.svg ... keep last
     Mount("/static", StaticFiles(directory=STATIC), name="static"),
 ]
 

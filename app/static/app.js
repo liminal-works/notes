@@ -422,6 +422,62 @@ async function sheetView(page) {
 }
 
 // ---------- print ----------
+// ---------- code generator ----------
+function codesView() {
+  let kind = "dm";
+  try { kind = localStorage.getItem("codeKind") || "dm"; } catch {}
+  $view.innerHTML = `
+    <div class="narrow">
+      <h1>Code generator</h1>
+      <p class="sub">Create a Data Matrix or QR code from any text, such as a serial number.</p>
+      <div class="form">
+        <div class="seg" role="tablist" aria-label="Code type">
+          <button type="button" data-kind="dm" role="tab">Data Matrix</button>
+          <button type="button" data-kind="qr" role="tab">QR code</button>
+        </div>
+        <label for="ctext">Text</label>
+        <input id="ctext" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="500" placeholder="M01CA09991">
+        <label class="check"><input type="checkbox" id="clabel"> Show text below the code</label>
+        <div class="code-preview" id="cprev"><span class="sub">Enter text to generate a code.</span></div>
+        <div class="btn-row" style="--n:2">
+          <a class="btn primary disabled" id="cpng">Download PNG</a>
+          <a class="btn disabled" id="csvg">Download SVG</a>
+        </div>
+      </div>
+    </div>`;
+  const $t = document.getElementById("ctext"), $l = document.getElementById("clabel");
+  const $p = document.getElementById("cprev"), $png = document.getElementById("cpng"), $svg = document.getElementById("csvg");
+  const segs = [...document.querySelectorAll(".seg button")];
+  let timer;
+  const update = () => {
+    segs.forEach((b) => b.classList.toggle("on", b.dataset.kind === kind));
+    const text = $t.value.trim();
+    for (const a of [$png, $svg]) a.classList.toggle("disabled", !text);
+    if (!text) { $p.innerHTML = `<span class="sub">Enter text to generate a code.</span>`; return; }
+    const q = `text=${encodeURIComponent(text)}${$l.checked ? "&label=1" : ""}`;
+    $png.href = `/${kind}.png?${q}&size=1000&download=1`;
+    $svg.href = `/${kind}.svg?${q}&download=1`;
+    const img = new Image();
+    img.alt = `${kind === "dm" ? "Data Matrix" : "QR"} code for ${text}`;
+    img.onload = () => { $p.replaceChildren(img); };
+    img.onerror = async () => {
+      let msg = "Could not generate a code for this text.";
+      try { msg = (await (await fetch(img.src)).json()).error || msg; } catch {}
+      $p.innerHTML = `<div class="notice err">${esc(msg)}</div>`;
+    };
+    img.src = `/${kind}.png?${q}&size=600`;
+  };
+  segs.forEach((b) => b.onclick = () => {
+    kind = b.dataset.kind;
+    try { localStorage.setItem("codeKind", kind); } catch {}
+    update();
+  });
+  $t.oninput = () => { clearTimeout(timer); timer = setTimeout(update, 250); };
+  $l.onchange = update;
+  update();
+  $t.focus();
+}
+
 function printView() {
   $view.innerHTML = `
     <div class="narrow">
@@ -451,10 +507,11 @@ function printView() {
 (async function main() {
   try { me = await api("/api/me"); } catch {}
   const path = location.pathname;
-  const nav = path.startsWith("/print") ? "print" : path === "/" ? "list" : "";
+  const nav = path.startsWith("/print") ? "print" : path.startsWith("/codes") ? "codes" : path === "/" ? "list" : "";
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === nav));
   if (path === "/") return browseView(null);
   if (path.startsWith("/print")) return printView();
+  if (path.startsWith("/codes")) return codesView();
   const f = /^\/f\/([^/]+)$/.exec(path);
   if (f) return browseView(decodeURIComponent(f[1]));
   const s = /^\/s\/([^/]+)$/.exec(path);

@@ -25,6 +25,8 @@ Self-hosted scrap-paper notes scanner. Read README.md for the full picture.
   generated). Sheets printed before the circles existed must never be read for them.
 - Template geometry (markers, QR, lines, circles) lives in `app/layout.py` and is shared by the template
   and the scanner; keep them in sync.
+- The image route `/{kind}.{fmt}` (QR / Data Matrix) is a catch-all: keep it last in `routes`, after
+  `/template.pdf`.
 - Phone uploads are shrunk client-side (1600 px, JPEG 0.8) because the user's signal at work is weak.
 
 ## Style

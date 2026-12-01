@@ -1,23 +1,29 @@
-"""Plain QR codes for arbitrary text (serial numbers, part numbers, etc.).
+"""Plain 2D codes for arbitrary text (serial numbers, part numbers, etc.): QR and Data Matrix.
 
-Uses ReportLab's QR encoder, which the template already depends on, and Pillow to draw.
+QR uses ReportLab's encoder (already a dependency); Data Matrix uses app/datamatrix.py.
+Pillow draws the PNG; the SVG is written by hand.
 """
 import io
 
 from PIL import Image, ImageDraw, ImageFont
 from reportlab.graphics.barcode import qrencoder
 
+from . import datamatrix
+
 MAX_TEXT = 500
+KINDS = ("qr", "dm")
 LEVELS = {
     "L": qrencoder.QRErrorCorrectLevel.L,
     "M": qrencoder.QRErrorCorrectLevel.M,
     "Q": qrencoder.QRErrorCorrectLevel.Q,
     "H": qrencoder.QRErrorCorrectLevel.H,
 }
-QUIET = 4  # blank modules around the code; scanners need it
+QUIET = {"qr": 4, "dm": 2}  # blank modules around the code; scanners need it
 
 
-def matrix(text: str, level: str = "M") -> list[list[bool]]:
+def matrix(kind: str, text: str, level: str = "M") -> list[list[bool]]:
+    if kind == "dm":
+        return [[bool(v) for v in row] for row in datamatrix.matrix(text)]
     qr = qrencoder.QRCode(None, LEVELS[level])
     qr.addData(text)
     qr.make()
@@ -35,39 +41,50 @@ def _label_font(size: int):
     return ImageFont.load_default()
 
 
-def png(text: str, size: int = 600, level: str = "M", label: bool = False) -> bytes:
+def png(kind: str, text: str, size: int = 600, level: str = "M", label: bool = False) -> bytes:
     """Black-on-white PNG, about `size` px wide, with crisp square modules."""
-    m = matrix(text, level)
-    n = len(m) + 2 * QUIET
+    m = matrix(kind, text, level)
+    q = QUIET[kind]
+    n = len(m) + 2 * q
     box = max(1, size // n)
-    side = n * box
-    label_h = 0
+    width = n * box
     font = None
+    label_h = 0
     if label:
-        font = _label_font(max(12, box * 3))
-        label_h = font.size + box * 2
-    img = Image.new("1", (side, side + label_h), 1)
+        font = _label_font(max(14, width // 14))
+        while font.size > 10 and ImageDraw.Draw(Image.new("1", (1, 1))).textlength(text, font=font) > width - 2 * box:
+            font = _label_font(font.size - 2)
+        label_h = font.size + max(box, 8)
+    img = Image.new("1", (width, width + label_h), 1)
     d = ImageDraw.Draw(img)
     for r, row in enumerate(m):
         for c, dark in enumerate(row):
             if dark:
-                x, y = (c + QUIET) * box, (r + QUIET) * box
+                x, y = (c + q) * box, (r + q) * box
                 d.rectangle([x, y, x + box - 1, y + box - 1], fill=0)
     if label:
         tw = d.textlength(text, font=font)
-        d.text(((side - tw) / 2, side - box), text, font=font, fill=0)
+        d.text(((width - tw) / 2, width - max(box, 8) // 2), text, font=font, fill=0)
     buf = io.BytesIO()
     img.save(buf, "PNG", optimize=True)
     return buf.getvalue()
 
 
-def svg(text: str, level: str = "M") -> bytes:
+def svg(kind: str, text: str, level: str = "M", label: bool = False) -> bytes:
     """Vector version; scales to any size without blurring (useful for label printers)."""
-    m = matrix(text, level)
-    n = len(m) + 2 * QUIET
+    from xml.sax.saxutils import escape
+    m = matrix(kind, text, level)
+    q = QUIET[kind]
+    n = len(m) + 2 * q
     path = "".join(
-        f"M{c + QUIET},{r + QUIET}h1v1h-1z"
+        f"M{c + q},{r + q}h1v1h-1z"
         for r, row in enumerate(m) for c, dark in enumerate(row) if dark
     )
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" shape-rendering="crispEdges">'
-            f'<rect width="{n}" height="{n}" fill="#fff"/><path d="{path}" fill="#000"/></svg>').encode()
+    h, extra = n, ""
+    if label:
+        fs = min(n / 14 * 1.0, (n - 2) / max(len(text), 1) * 1.6)
+        h = n + fs * 1.4
+        extra = (f'<text x="{n / 2}" y="{n + fs * 0.9:.2f}" font-family="Menlo, Consolas, monospace" '
+                 f'font-size="{fs:.2f}" text-anchor="middle" fill="#000">{escape(text)}</text>')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {h:.2f}" shape-rendering="crispEdges">'
+            f'<rect width="{n}" height="{h:.2f}" fill="#fff"/><path d="{path}" fill="#000"/>{extra}</svg>').encode()
