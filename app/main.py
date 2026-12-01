@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -53,7 +53,17 @@ async def spa(request: Request):
         if secrets.compare_digest(key.encode(), KEY.encode()):
             _set_key_cookie(resp)
         return resp
-    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(_index_html(), headers={"Cache-Control": "no-cache"})
+
+
+def _index_html() -> str:
+    """index.html with ?v=<file time> on the script and stylesheet, so browsers fetch the new
+    copies after an update instead of reusing a cached old app.js."""
+    html = (STATIC / "index.html").read_text()
+    for name in ("app.js", "style.css"):
+        v = int((STATIC / name).stat().st_mtime)
+        html = html.replace(f"/static/{name}\"", f"/static/{name}?v={v}\"")
+    return html
 
 
 # --- api ----------------------------------------------------------------------
